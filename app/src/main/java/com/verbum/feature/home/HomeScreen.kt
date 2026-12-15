@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -31,14 +30,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.ArrowCircleRight
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -65,6 +67,8 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.verbum.core.common.model.LiturgicalColor
 import com.verbum.core.common.model.LiturgicalSeason
 import com.verbum.core.ui.theme.CrimsonTextFamily
 import com.verbum.core.ui.theme.LocalLiturgicalSeason
@@ -73,6 +77,7 @@ import com.verbum.core.ui.theme.VerbumPreviewVariantProvider
 import com.verbum.core.ui.theme.VerbumSpacing
 import com.verbum.core.ui.theme.VerbumTheme
 import com.verbum.feature.bible.domain.ContinueReadingState
+import com.verbum.feature.prayer.domain.PrayerRecommendation
 import kotlinx.coroutines.delay
 
 @Composable
@@ -81,6 +86,7 @@ fun HomeScreen(
     onNavigateToMissal: () -> Unit,
     onNavigateToAiChat: () -> Unit,
     onNavigateToPrayer: () -> Unit,
+    onOpenPrayer: (prayerId: String) -> Unit = { onNavigateToPrayer() },
     onNavigateToProfile: () -> Unit,
     onNavigateToCommunity: () -> Unit,
     onNavigateToCalendar: () -> Unit,
@@ -94,13 +100,17 @@ fun HomeScreen(
     val containerColor = MaterialTheme.colorScheme.primaryContainer
     val surfaceColor = MaterialTheme.colorScheme.surface
 
-    // Staggered entrance animation (matches iOS .easeOut(duration: 0.6).delay(0.1))
+    val verseOfDay by viewModel.verseOfDay.collectAsStateWithLifecycle()
+    val todaysMass by viewModel.todaysMass.collectAsStateWithLifecycle()
+    val suggestedPrayer by viewModel.suggestedPrayer.collectAsStateWithLifecycle()
+
+    LaunchedEffect(season) {
+        viewModel.refresh(season)
+    }
+
     var showContent by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(100); showContent = true }
 
-    // Mirrors iOS's GeometryReader + .frame(minHeight: geometry.size.height, alignment: .top):
-    // content stretches to fill the screen on tall devices, and still scrolls normally
-    // when it doesn't fit on smaller ones.
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenMinHeight = this.maxHeight
         Column(
@@ -113,7 +123,6 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = screenMinHeight),
             ) {
-                // ── Top Bar ──
                 TopBar(
                     onNavigateToCalendar = onNavigateToCalendar,
                     onNavigateToProfile = onNavigateToProfile,
@@ -124,28 +133,27 @@ fun HomeScreen(
                     enter = fadeIn(tween(600)) + slideInVertically(tween(600)) { -40 },
                 ) {
                     Column {
-                        // ── Hero Card (Season + Verse of the Day combined) ──
                         HeroCard(
                             season = season,
+                            seasonEmoji = viewModel.seasonEmoji(season),
+                            seasonGreeting = viewModel.seasonGreeting(season),
+                            verseOfDay = verseOfDay,
                             primaryColor = primaryColor,
                             containerColor = containerColor,
                             surfaceColor = surfaceColor,
-                            viewModel = viewModel,
                         )
 
                         Spacer(Modifier.height(VerbumSpacing.md))
 
-                        // ── Today's Mass (promoted, primary feature card) ──
                         TodaysMassCard(
+                            todaysMass = todaysMass,
                             containerColor = containerColor,
                             primaryColor = primaryColor,
                             onClick = onNavigateToMissal,
-                            viewModel = viewModel,
                         )
 
                         Spacer(Modifier.height(VerbumSpacing.md))
 
-                        // ── Daily Prayer and Continue Reading share a row ──
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -153,10 +161,17 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.sm),
                         ) {
                             DailyPrayerCard(
-                                season = season,
-                                onClick = onNavigateToPrayer,
+                                recommendation = suggestedPrayer,
+                                fallbackPrayerText = viewModel.seasonPrayer(season),
+                                onClick = {
+                                    val rec = suggestedPrayer
+                                    if (rec != null) {
+                                        onOpenPrayer(rec.prayer.id)
+                                    } else {
+                                        onNavigateToPrayer()
+                                    }
+                                },
                                 modifier = Modifier.weight(1f),
-                                viewModel = viewModel,
                             )
 
                             val readingState = continueReadingState
@@ -185,7 +200,6 @@ fun HomeScreen(
     }
 }
 
-// MARK: - Top Bar
 @Composable
 private fun TopBar(
     onNavigateToCalendar: () -> Unit,
@@ -256,17 +270,16 @@ private fun TopBarIconButton(
     }
 }
 
-// MARK: - Hero Card (Season + Verse of the Day combined)
 @Composable
 private fun HeroCard(
     season: LiturgicalSeason,
+    seasonEmoji: String,
+    seasonGreeting: String,
+    verseOfDay: HomeViewModel.VerseOfDay,
     primaryColor: Color,
     containerColor: Color,
     surfaceColor: Color,
-    viewModel: HomeViewModel,
 ) {
-    // Static radial gradient — matches iOS's fixed RadialGradient
-    // (primary 0.16 → primaryContainer → surface), no pulsing animation.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -277,6 +290,7 @@ private fun HeroCard(
                 ambientColor = Color.Black.copy(alpha = 0.07f),
                 spotColor = Color.Black.copy(alpha = 0.07f),
             )
+            .clip(RoundedCornerShape(22.dp))
             .drawBehind {
                 drawRect(
                     brush = Brush.radialGradient(
@@ -296,7 +310,6 @@ private fun HeroCard(
             modifier = Modifier.padding(VerbumSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(VerbumSpacing.sm),
         ) {
-            // Season badge row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.sm),
@@ -308,7 +321,7 @@ private fun HeroCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = viewModel.seasonEmoji(season),
+                        text = seasonEmoji,
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }
@@ -322,7 +335,7 @@ private fun HeroCard(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = viewModel.seasonGreeting(season),
+                        text = seasonGreeting,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                         maxLines = 1,
@@ -332,12 +345,11 @@ private fun HeroCard(
                 Spacer(Modifier.weight(1f))
             }
 
-            Divider(
+            HorizontalDivider(
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
                 thickness = 1.dp,
             )
 
-            // Verse of the day, editorial pull-quote treatment
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -357,17 +369,17 @@ private fun HeroCard(
                 }
 
                 Text(
-                    text = "\u201C${viewModel.verseOfDay.text}\u201D",
+                    text = "\u201C${verseOfDay.text}\u201D",
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = CrimsonTextFamily,
                         fontStyle = FontStyle.Italic,
-                        lineHeight = 28.sp,
+                        lineHeight = 26.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 Text(
-                    text = "\u2014 ${viewModel.verseOfDay.reference}",
+                    text = verseOfDay.reference,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = primaryColor,
                 )
@@ -376,16 +388,16 @@ private fun HeroCard(
     }
 }
 
-// MARK: - Today's Mass (promoted, primary feature card)
 @Composable
 private fun TodaysMassCard(
+    todaysMass: HomeViewModel.TodaysMass,
     containerColor: Color,
     primaryColor: Color,
     onClick: () -> Unit,
-    viewModel: HomeViewModel,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val dotColor = liturgicalDotColor(todaysMass.color)
 
     Box(
         modifier = Modifier
@@ -402,6 +414,7 @@ private fun TodaysMassCard(
                 ambientColor = primaryColor.copy(alpha = 0.14f),
                 spotColor = primaryColor.copy(alpha = 0.14f),
             )
+            .clip(RoundedCornerShape(20.dp))
             .drawBehind {
                 drawRect(
                     brush = Brush.linearGradient(
@@ -426,7 +439,6 @@ private fun TodaysMassCard(
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Matches iOS "building.columns.fill"
                     Icon(
                         imageVector = Icons.Filled.AccountBalance,
                         contentDescription = null,
@@ -440,26 +452,70 @@ private fun TodaysMassCard(
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                 )
                 Spacer(Modifier.weight(1f))
+
+                // Liturgical color dot + Rank badge pill
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .then(
+                                    if (todaysMass.color == LiturgicalColor.WHITE) {
+                                        Modifier.border(
+                                            0.8.dp,
+                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f),
+                                            CircleShape,
+                                        )
+                                    } else Modifier
+                                ),
+                        )
+                        Text(
+                            text = todaysMass.rank.displayName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                        )
+                    }
+                }
+
                 Icon(
-                    imageVector = Icons.Outlined.ArrowCircleRight,
+                    imageVector = Icons.Filled.ChevronRight,
                     contentDescription = null,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f),
                 )
             }
 
-            Text(
-                text = viewModel.todaysMass.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = todaysMass.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                todaysMass.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Distinct icons per reading, matching iOS (book.closed.fill vs text.book.closed.fill)
-                MassReadingRow(icon = Icons.Outlined.MenuBook, text = viewModel.todaysMass.firstReading)
-                MassReadingRow(icon = Icons.Outlined.AutoStories, text = viewModel.todaysMass.gospel)
+                MassReadingRow(icon = Icons.Outlined.MenuBook, text = todaysMass.firstReading)
+                MassReadingRow(icon = Icons.Outlined.AutoStories, text = todaysMass.gospel)
             }
         }
     }
@@ -471,43 +527,41 @@ private fun MassReadingRow(
     text: String,
 ) {
     Row(
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier
-                .size(11.dp)
-                .padding(top = 1.dp),
+            modifier = Modifier.size(12.dp),
             tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f),
         )
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-// MARK: - Daily Prayer (compact, shares row with Continue Reading)
 @Composable
 private fun DailyPrayerCard(
-    season: LiturgicalSeason,
+    recommendation: PrayerRecommendation?,
+    fallbackPrayerText: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isNovena = recommendation?.prayer?.isNovena == true
 
     Card(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier = modifier
-            .height(132.dp)
+            .height(164.dp)
             .graphicsLayer {
                 alpha = if (isPressed) 0.92f else 1f
                 scaleX = if (isPressed) 0.97f else 1f
@@ -522,44 +576,118 @@ private fun DailyPrayerCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
     ) {
         Column(
-            modifier = Modifier.padding(VerbumSpacing.sm + 2.dp),
-            verticalArrangement = Arrangement.spacedBy(VerbumSpacing.xs),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(VerbumSpacing.sm + 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Closest available Material icon to iOS "hands.clap.fill"
-                Icon(
-                    imageVector = Icons.Outlined.PanTool,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isNovena) Icons.Outlined.AutoAwesome else Icons.Outlined.PanTool,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                recommendation?.badgeLabel?.let { badge ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
+
             Text(
-                text = "PRAYER",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = viewModel.seasonPrayer(season),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = CrimsonTextFamily,
-                    lineHeight = 24.sp,
+                text = if (isNovena) "SUGGESTED NOVENA" else "SUGGESTED PRAYER",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.sp,
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 4,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            if (recommendation != null) {
+                Text(
+                    text = recommendation.prayer.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = recommendation.prayer.text.replace("\n", " "),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = CrimsonTextFamily,
+                        lineHeight = 16.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    text = fallbackPrayerText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = CrimsonTextFamily,
+                        lineHeight = 18.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             Spacer(Modifier.weight(1f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = recommendation?.primaryReason.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ArrowCircleRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                )
+            }
         }
     }
 }
 
-// MARK: - Continue Reading (compact, shares row with Daily Prayer)
 @Composable
 private fun ContinueReadingCard(
     bookName: String,
@@ -575,7 +703,7 @@ private fun ContinueReadingCard(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier = modifier
-            .height(132.dp)
+            .height(164.dp)
             .graphicsLayer {
                 alpha = if (isPressed) 0.92f else 1f
                 scaleX = if (isPressed) 0.97f else 1f
@@ -592,12 +720,14 @@ private fun ContinueReadingCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
-            modifier = Modifier.padding(VerbumSpacing.sm + 2.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(VerbumSpacing.sm + 2.dp),
             verticalArrangement = Arrangement.spacedBy(VerbumSpacing.xs),
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -610,14 +740,17 @@ private fun ContinueReadingCard(
             }
             Text(
                 text = "CONTINUE READING",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
-                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "$bookName $chapter:$lastVerse",
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CrimsonTextFamily),
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = CrimsonTextFamily),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -630,7 +763,7 @@ private fun ContinueReadingCard(
                 Icon(
                     imageVector = Icons.Outlined.ArrowCircleRight,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                 )
             }
@@ -638,8 +771,16 @@ private fun ContinueReadingCard(
     }
 }
 
-// Small helper: clickable without the default ripple, so the scale/alpha
-// press effect reads the same as iOS's PressableStyle instead of double-feedback.
+private fun liturgicalDotColor(color: LiturgicalColor): Color = when (color) {
+    LiturgicalColor.WHITE -> Color.White
+    LiturgicalColor.RED -> Color(0xFFC62828)
+    LiturgicalColor.GREEN -> Color(0xFF2E7D32)
+    LiturgicalColor.VIOLET -> Color(0xFF6A1B9A)
+    LiturgicalColor.ROSE -> Color(0xFFD81B60)
+    LiturgicalColor.GOLD -> Color(0xFFD4A017)
+    LiturgicalColor.BLACK -> Color(0xFF212121)
+}
+
 @Composable
 private fun Modifier.clickableNoRipple(
     interactionSource: MutableInteractionSource,
@@ -659,14 +800,17 @@ private fun HomeScreenPreview(
 ) {
     VerbumTheme(liturgicalSeason = variant.season, darkTheme = variant.darkTheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            HomeScreen(
-                onNavigateToBible = {},
-                onNavigateToMissal = {},
-                onNavigateToAiChat = {},
-                onNavigateToPrayer = {},
-                onNavigateToProfile = {},
-                onNavigateToCommunity = {},
-                onNavigateToCalendar = {},
+            HeroCard(
+                season = variant.season,
+                seasonEmoji = "\uD83C\uDF3F",
+                seasonGreeting = "Grow in the grace and knowledge of our Lord",
+                verseOfDay = HomeViewModel.VerseOfDay(
+                    text = "In the beginning was the Word, and the Word was with God.",
+                    reference = "John 1:1",
+                ),
+                primaryColor = MaterialTheme.colorScheme.primary,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                surfaceColor = MaterialTheme.colorScheme.surface,
             )
         }
     }

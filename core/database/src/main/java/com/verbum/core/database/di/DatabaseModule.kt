@@ -105,6 +105,18 @@ object DatabaseModule {
         }
     }
 
+    private val migration5To6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE prayers ADD COLUMN themesJson TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN scriptureBooksJson TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN novenaDaysJson TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN rosaryMysteriesJson TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN feastMonth INTEGER")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN feastDay INTEGER")
+            db.execSQL("ALTER TABLE prayers ADD COLUMN source TEXT")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideVerbumDatabase(
@@ -115,7 +127,7 @@ object DatabaseModule {
             VerbumDatabase::class.java,
             VerbumConstants.APP_DATABASE_NAME,
         )
-                .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5)
+            .addMigrations(migration1To2, migration2To3, migration3To4, migration4To5, migration5To6)
             .build()
     }
 

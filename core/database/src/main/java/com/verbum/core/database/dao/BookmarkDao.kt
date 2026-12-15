@@ -14,6 +14,9 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
     fun getAllBookmarks(): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun getRecentBookmarksImmediate(limit: Int = 25): List<BookmarkEntity>
+
     @Query(
         """
         SELECT * FROM bookmarks 

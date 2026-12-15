@@ -1,5 +1,6 @@
 package com.verbum.feature.bible.ui
 
+import com.verbum.core.common.model.ScriptureTargetSegment
 import com.verbum.feature.bible.domain.model.BibleBook
 import com.verbum.feature.bible.domain.model.BibleCrossReference
 import com.verbum.feature.bible.domain.model.Verse
@@ -24,6 +25,7 @@ sealed interface BibleUiState {
 sealed interface BibleReaderUiState {
     data object Loading : BibleReaderUiState
     data class Loaded(
+        val bookId: Int,
         val bookName: String,
         val chapter: Int,
         val totalChapters: Int,
@@ -38,27 +40,31 @@ sealed interface BibleReaderUiState {
         val searchSuggestions: List<Verse> = emptyList(),
         val searchResults: List<Verse> = emptyList(),
         val isLoadingNextChapter: Boolean = false,
-        /** Multiple target verses for highlighting and navigation */
+        /** Ordered passage segments for multi-verse highlighting and sequential Next/Prev stepping */
+        val targetSegments: List<ScriptureTargetSegment> = emptyList(),
+        val currentSegmentIndex: Int = 0,
+        /** Active highlighted verses scoped strictly to [targetChapter] */
         val targetVerses: Set<Int> = emptySet(),
-        /** Target verse range for continuous highlighting */
-        val targetVerseRange: Pair<Int, Int>? = null,
-        /** Current index in target verse locations for navigation */
-        val currentTargetIndex: Int = 0,
-        /** All target verse locations across chapters/books */
-        val targetVerseLocations: List<TargetVerseLocation> = emptyList(),
+        val targetChapter: Int? = null,
+        val focusedTargetVerse: Int? = null,
+        val scrollTriggerCounter: Int = 0,
         /** Cross references for selected verse */
         val crossReferences: List<BibleCrossReference> = emptyList(),
         val isLoadingCrossReferences: Boolean = false,
         /** Currently visible verse for continue reading */
         val currentVerse: Int = 1,
-    ) : BibleReaderUiState
+    ) : BibleReaderUiState {
+        val activeSegment: ScriptureTargetSegment?
+            get() = targetSegments.getOrNull(currentSegmentIndex)
+
+        val hasNextSegment: Boolean
+            get() = currentSegmentIndex + 1 < targetSegments.size
+
+        val hasPreviousSegment: Boolean
+            get() = currentSegmentIndex > 0 && targetSegments.isNotEmpty()
+
+        val nextSegment: ScriptureTargetSegment?
+            get() = if (hasNextSegment) targetSegments[currentSegmentIndex + 1] else null
+    }
     data class Error(val message: String) : BibleReaderUiState
 }
-
-/** Represents a target verse location for navigation */
-data class TargetVerseLocation(
-    val bookId: Int,
-    val bookName: String,
-    val chapter: Int,
-    val verse: Int,
-)

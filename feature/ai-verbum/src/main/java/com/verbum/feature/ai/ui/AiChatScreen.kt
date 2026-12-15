@@ -1,270 +1,261 @@
 package com.verbum.feature.ai.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.verbum.core.ui.components.AiChatBubble
-import com.verbum.core.ui.theme.VerbumSpacing
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.verbum.core.ui.theme.CrimsonTextFamily
 import com.verbum.core.ui.theme.VerbumPreviewVariant
 import com.verbum.core.ui.theme.VerbumPreviewVariantProvider
+import com.verbum.core.ui.theme.VerbumSpacing
 import com.verbum.core.ui.theme.VerbumTheme
-import com.verbum.feature.ai.domain.model.AiMessage
-import com.verbum.feature.ai.domain.model.AiRole
-import com.verbum.feature.ai.domain.model.VerbumAiPrompts
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiChatScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: AiChatViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val primary = MaterialTheme.colorScheme.primary
+    val container = MaterialTheme.colorScheme.primaryContainer
+    val surface = MaterialTheme.colorScheme.surface
+    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
 
-    AiChatContent(
-        uiState = uiState,
-        onSendMessage = viewModel::sendMessage,
-        onNavigateBack = onNavigateBack,
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Verbum AI") },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    TextButton(onClick = onNavigateBack) {
+                        Text("Done", color = primary)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+        },
         modifier = modifier,
-    )
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = VerbumSpacing.screenPadding, vertical = VerbumSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(VerbumSpacing.xl),
+        ) {
+            // Hero Coming Soon Card (matches iOS AiChatScreen & CommunityFeedScreen styling)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = RoundedCornerShape(24.dp),
+                        ambientColor = primary.copy(alpha = 0.08f),
+                        spotColor = primary.copy(alpha = 0.08f),
+                    )
+                    .clip(RoundedCornerShape(24.dp))
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(primary.copy(alpha = 0.16f), container, surface),
+                                center = Offset(size.width * 0.5f, size.height * 0.1f),
+                                radius = size.maxDimension * 0.9f,
+                            )
+                        )
+                    }
+                    .border(BorderStroke(1.dp, primary.copy(alpha = 0.12f)), RoundedCornerShape(24.dp))
+                    .padding(VerbumSpacing.xl),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(VerbumSpacing.md),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .background(primary.copy(alpha = 0.14f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(primary.copy(alpha = 0.1f)),
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = primary,
+                    ) {
+                        Text(
+                            text = "COMING SOON",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 2.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+
+                    Text(
+                        text = "Verbum AI",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = CrimsonTextFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = onContainer,
+                    )
+
+                    Text(
+                        text = "Coming soon. We're carefully crafting a faithful Catholic companion for Scripture study, Catechism guidance, and daily Mass reflections.",
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                        color = onContainer.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            // What's Coming section
+            Column(verticalArrangement = Arrangement.spacedBy(VerbumSpacing.sm)) {
+                Text(
+                    text = "WHAT'S COMING",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                AiPreviewRow(
+                    icon = Icons.Outlined.MenuBook,
+                    title = "Scripture & Verse Study",
+                    subtitle = "Explore historical context, cross-references, and Church Fathers on any passage.",
+                )
+                AiPreviewRow(
+                    icon = Icons.Filled.AccountBalance,
+                    title = "Daily Mass Reflections",
+                    subtitle = "Guided Lectio Divina reflections rooted in the day's readings and liturgical season.",
+                )
+                AiPreviewRow(
+                    icon = Icons.Outlined.AutoStories,
+                    title = "Catechism & Catholic Tradition",
+                    subtitle = "Thoughtful answers grounded in Sacred Scripture and the Catechism of the Catholic Church.",
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AiChatContent(
-    uiState: AiChatUiState,
-    onSendMessage: (String) -> Unit,
-    onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun AiPreviewRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
 ) {
-    var inputText by rememberSaveable { mutableStateOf("") }
-    val listState = rememberLazyListState()
-
-    val messages = when (uiState) {
-        is AiChatUiState.Active -> uiState.messages
-        is AiChatUiState.Idle -> emptyList()
-    }
-    val isLoading = (uiState as? AiChatUiState.Active)?.isLoading == true
-
-    // Auto-scroll to bottom on new messages
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding(),
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        TopAppBar(
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(VerbumSpacing.sm))
-                    Column {
-                        Text(
-                            text = "Verbum AI",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                        Text(
-                            text = "Catholic Scripture Guide",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-            ),
-        )
-
-        // Messages
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(VerbumSpacing.xs),
+        Row(
+            modifier = Modifier.padding(VerbumSpacing.md),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.md),
         ) {
-            items(messages, key = { it.id }) { message ->
-                AiChatBubble(
-                    message = message.content,
-                    isFromUser = message.role == AiRole.USER,
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-
-            if (isLoading) {
-                item {
-                    Row(
-                        modifier = Modifier.padding(VerbumSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(VerbumSpacing.sm))
-                        Text(
-                            text = "Reflecting…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Quick prompts — modern pill style
-        if (messages.size <= 1) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = VerbumSpacing.md),
-                horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.xs),
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                VerbumAiPrompts.quickPrompts.forEach { prompt ->
-                    AssistChip(
-                        onClick = { onSendMessage(prompt.prompt) },
-                        label = {
-                            Text(
-                                text = prompt.label,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        ),
-                        border = null,
-                    )
-                }
-            }
-            Spacer(Modifier.height(VerbumSpacing.sm))
-        }
-
-        // Input bar — modern rounded container
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            tonalElevation = 2.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = VerbumSpacing.md, vertical = VerbumSpacing.sm),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = {
-                        Text(
-                            "Ask anything about Scripture\u2026",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    singleLine = false,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                        unfocusedBorderColor = Color.Transparent,
-                    ),
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.width(VerbumSpacing.sm))
-                FilledIconButton(
-                    onClick = {
-                        if (inputText.isNotBlank()) {
-                            onSendMessage(inputText)
-                            inputText = ""
-                        }
-                    },
-                    enabled = inputText.isNotBlank() && !isLoading,
-                    shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -272,30 +263,12 @@ private fun AiChatContent(
 
 @Preview(showBackground = true)
 @Composable
-private fun AiChatPreview(
+private fun AiChatScreenPreview(
     @PreviewParameter(VerbumPreviewVariantProvider::class) variant: VerbumPreviewVariant,
 ) {
     VerbumTheme(liturgicalSeason = variant.season, darkTheme = variant.darkTheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            AiChatContent(
-            uiState = AiChatUiState.Active(
-                messages = listOf(
-                    AiMessage("1", "Peace be with you. How may I assist you?", AiRole.ASSISTANT),
-                    AiMessage("2", "What does John 1:1 mean?", AiRole.USER),
-                    AiMessage(
-                        "3",
-                        "\"In the beginning was the Word\" (John 1:1) speaks to the eternal nature of Christ. " +
-                            "The Greek word 'Logos' reveals that Jesus is God's ultimate self-expression — " +
-                            "present before creation, inseparable from the Father. This is a cornerstone of " +
-                            "Catholic Christology, affirmed at the Council of Nicaea (325 AD).",
-                        AiRole.ASSISTANT,
-                        relatedVerses = listOf("Genesis 1:1", "Colossians 1:15-17"),
-                    ),
-                ),
-            ),
-            onSendMessage = {},
-            onNavigateBack = {},
-            )
+            AiChatScreen(onNavigateBack = {})
         }
     }
 }

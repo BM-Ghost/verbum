@@ -31,7 +31,7 @@ import com.verbum.core.database.entity.ReadingHistoryEntity
         CommunityPostEntity::class,
         ReadingHistoryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class VerbumDatabase : RoomDatabase() {

@@ -32,6 +32,7 @@ android {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:ui"))
+    implementation(project(":core:network"))
     implementation(project(":core:database"))
 
     implementation(platform(libs.compose.bom))
@@ -48,6 +49,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.timber)
+    implementation(libs.okhttp)
+    implementation(libs.moshi)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)

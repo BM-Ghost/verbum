@@ -16,6 +16,9 @@ interface ReadingHistoryDao {
     @Query("SELECT * FROM reading_history ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentHistory(limit: Int = 10): Flow<List<ReadingHistoryEntity>>
 
+    @Query("SELECT * FROM reading_history ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentHistoryImmediate(limit: Int = 60): List<ReadingHistoryEntity>
+
     @Query("SELECT COUNT(*) FROM reading_history")
     suspend fun getTotalReadings(): Int
 

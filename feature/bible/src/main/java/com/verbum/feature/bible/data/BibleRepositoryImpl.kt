@@ -131,13 +131,18 @@ class BibleRepositoryImpl @Inject constructor(
                     englishFlow,
                     latinFlow,
                     bookFlow,
-                ) { selectedVerses, englishVerses, latinVerses, bookName ->
+                    bookmarkDao.getAllBookmarks(),
+                ) { selectedVerses, englishVerses, latinVerses, bookName, bookmarks ->
                     val resolvedVerses = when {
                         selectedVerses.isNotEmpty() -> selectedVerses
                         englishVerses.isNotEmpty() -> englishVerses
                         latinVerses.isNotEmpty() -> latinVerses
                         else -> selectedVerses
                     }
+                    val bookmarkedSet = bookmarks
+                        .filter { it.bookId == bookId && it.chapter == chapter }
+                        .map { it.verse }
+                        .toSet()
 
                     resolvedVerses.map { entity ->
                         Verse(
@@ -146,6 +151,7 @@ class BibleRepositoryImpl @Inject constructor(
                             chapter = entity.chapter,
                             verseNumber = entity.verse,
                             text = entity.text,
+                            isBookmarked = entity.verse in bookmarkedSet,
                         )
                     }.also { mapped ->
                         chapterCache.put(key, mapped)

@@ -8,7 +8,9 @@ sealed interface CalendarUiState {
     data class Success(
         val currentMonth: YearMonth,
         val days: List<LiturgicalDay>,
-        val selectedDay: LiturgicalDay? = null,
+        val selectedDay: LiturgicalDay,
         val today: LiturgicalDay,
+        val isLoadingCalendar: Boolean = false,
     ) : CalendarUiState
+    data class Error(val message: String) : CalendarUiState
 }

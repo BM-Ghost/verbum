@@ -25,6 +25,7 @@ class DataBootstrapCoordinator @Inject constructor(
     private val bibleAssetSeeder: BibleAssetSeeder,
     private val prayerAssetSeeder: PrayerAssetSeeder,
     private val missalRepository: MissalRepository,
+    private val offlineSyncCoordinator: OfflineSyncCoordinator,
     @Dispatcher(VerbumDispatcher.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
 
@@ -79,11 +80,12 @@ class DataBootstrapCoordinator @Inject constructor(
             _criticalDataReady.value = true
         }
 
-        // Warm cache for Missal in background
+        // Warm today's readings immediately, then run throttled 31-day offline horizon & delta sync
         scope.launch {
             val today = LocalDate.now().toString()
             runCatching { missalRepository.getReading(today) }
-                .onFailure { Timber.e(it, "Missal warm cache failed for %s", today) }
+                .onFailure { Timber.d(it, "Missal warm cache skipped for %s", today) }
+            offlineSyncCoordinator.syncIfNeeded()
         }
     }
 

@@ -1,9 +1,11 @@
 package com.verbum.feature.bible.ui
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -30,31 +34,35 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.verbum.core.common.model.ScriptureTargetSegment
 import com.verbum.core.ui.components.VerbumErrorState
 import com.verbum.core.ui.components.VerbumLoadingIndicator
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.remember
-import androidx.compose.ui.tooling.preview.PreviewParameter
 import com.verbum.core.ui.theme.CrimsonTextFamily
 import com.verbum.core.ui.theme.VerbumPreviewVariant
 import com.verbum.core.ui.theme.VerbumPreviewVariantProvider
 import com.verbum.core.ui.theme.VerbumSpacing
 import com.verbum.core.ui.theme.VerbumTheme
-import com.verbum.feature.bible.domain.model.Verse
 import com.verbum.feature.bible.domain.model.BibleCrossReference
+import com.verbum.feature.bible.domain.model.Verse
 import com.verbum.feature.bible.ui.reading.ChapterBlock
 import com.verbum.feature.bible.ui.reading.ChapterNavigator
 import com.verbum.feature.bible.ui.reading.CodexReadingView
@@ -63,47 +71,36 @@ import com.verbum.feature.bible.ui.reading.ReadingToolbar
 import com.verbum.feature.bible.ui.reading.ScrollReadingView
 import com.verbum.feature.bible.ui.reading.SearchResultsOverlay
 import com.verbum.feature.bible.ui.reading.VerseSearchBar
+import com.verbum.feature.bible.ui.reading.theme.ReadingTheme
 import com.verbum.feature.bible.ui.reading.theme.ReadingThemeType
-import com.verbum.feature.bible.ui.TargetVerseLocation
-import timber.log.Timber
 
 @Composable
 fun BibleReaderScreen(
     onNavigateBack: () -> Unit,
     onAskAi: (String) -> Unit,
-    onBookSwitchNeeded: (bookId: Int, chapter: Int, verse: Int, verses: List<com.verbum.feature.bible.domain.model.Verse>?) -> Unit = { _, _, _, _ -> },
-    initialVerses: List<com.verbum.feature.bible.domain.model.Verse>? = null,
+    onPassageSwitchNeeded: (segments: List<ScriptureTargetSegment>, startIndex: Int) -> Unit = { _, _ -> },
+    initialSegments: List<ScriptureTargetSegment>? = null,
+    initialSegmentIndex: Int = 0,
+    initialVerses: List<Verse>? = null,
     modifier: Modifier = Modifier,
     viewModel: BibleReaderViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Set initial verses if provided
+    LaunchedEffect(initialSegments, initialSegmentIndex) {
+        if (!initialSegments.isNullOrEmpty()) {
+            viewModel.setTargetSegments(initialSegments, initialSegmentIndex)
+        }
+    }
+
     LaunchedEffect(initialVerses) {
-        Timber.d("LaunchedEffect: initialVerses = ${initialVerses?.size ?: "null"}")
-        if (initialVerses != null && initialVerses.isNotEmpty()) {
-            Timber.d("Calling setTargetVerses with ${initialVerses.size} verses")
+        if (initialSegments.isNullOrEmpty() && !initialVerses.isNullOrEmpty()) {
             viewModel.setTargetVerses(initialVerses)
         }
     }
 
-    // Set up book switch callback immediately
-    LaunchedEffect(Unit) {
-        viewModel.setBookSwitchCallback { bookId, chapter, verse ->
-            Timber.d("Book switch callback invoked: bookId=$bookId, chapter=$chapter, verse=$verse")
-            // Get current target verse locations from viewModel
-            val currentUiState = viewModel.uiState.value as? BibleReaderUiState.Loaded
-            val verses = currentUiState?.targetVerseLocations?.map { 
-                com.verbum.feature.bible.domain.model.Verse(
-                    bookId = it.bookId,
-                    bookName = it.bookName,
-                    chapter = it.chapter,
-                    verseNumber = it.verse,
-                    text = ""
-                )
-            } ?: emptyList()
-            onBookSwitchNeeded(bookId, chapter, verse, verses)
-        }
+    LaunchedEffect(onPassageSwitchNeeded) {
+        viewModel.setPassageSwitchCallback(onPassageSwitchNeeded)
     }
 
     BibleReaderContent(
@@ -112,6 +109,7 @@ fun BibleReaderScreen(
         onVerseClick = viewModel::onVerseSelected,
         onDismissVerseActions = viewModel::onDismissVerseActions,
         onBookmarkClick = viewModel::onToggleBookmark,
+        onOpenCrossReference = viewModel::onOpenCrossReference,
         onPreviousChapter = viewModel::onPreviousChapter,
         onNextChapter = viewModel::onNextChapter,
         onChapterSelected = viewModel::onChapterSelected,
@@ -123,20 +121,16 @@ fun BibleReaderScreen(
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onSearch = viewModel::onSearch,
         onClearSearch = viewModel::onClearSearch,
-          onSuggestionClick = viewModel::onSearchSuggestionClick,
-        onSearchResultClick = { verse ->
-            viewModel.onSearchResultClick(verse)
-        },
+        onSuggestionClick = viewModel::onSearchSuggestionClick,
+        onSearchResultClick = viewModel::onSearchResultClick,
         onVisibleChapterChange = viewModel::onVisibleChapterChange,
-          onVisibleVerseChange = viewModel::onVisibleVerseChange,
-          onTargetVerseConsumed = viewModel::onTargetVerseConsumed,
+        onVisibleVerseChange = viewModel::onVisibleVerseChange,
         onAskAi = { verse ->
             onAskAi("${verse.bookName} ${verse.chapter}:${verse.verseNumber}")
         },
-        goToPreviousTargetVerse = viewModel::goToPreviousTargetVerse,
-        hasPreviousTargetVerse = viewModel::hasPreviousTargetVerse,
-        goToNextTargetVerse = viewModel::goToNextTargetVerse,
-        hasNextTargetVerse = viewModel::hasNextTargetVerse,
+        onPreviousSegment = viewModel::goToPreviousSegment,
+        onNextSegment = viewModel::goToNextSegment,
+        onDismissPassages = viewModel::clearTargetSegments,
         modifier = modifier,
     )
 }
@@ -149,6 +143,7 @@ private fun BibleReaderContent(
     onVerseClick: (Verse) -> Unit,
     onDismissVerseActions: () -> Unit,
     onBookmarkClick: (Verse) -> Unit,
+    onOpenCrossReference: (BibleCrossReference) -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onChapterSelected: (Int) -> Unit,
@@ -164,14 +159,14 @@ private fun BibleReaderContent(
     onSearchResultClick: (Verse) -> Unit,
     onVisibleChapterChange: (Int) -> Unit,
     onVisibleVerseChange: (chapter: Int, verse: Int) -> Unit,
-    onTargetVerseConsumed: () -> Unit,
     onAskAi: (Verse) -> Unit,
-    goToPreviousTargetVerse: () -> Unit,
-    hasPreviousTargetVerse: () -> Boolean,
-    goToNextTargetVerse: () -> Unit,
-    hasNextTargetVerse: () -> Boolean,
+    onPreviousSegment: () -> Unit,
+    onNextSegment: () -> Unit,
+    onDismissPassages: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+
     when (uiState) {
         is BibleReaderUiState.Loading -> VerbumLoadingIndicator()
         is BibleReaderUiState.Error -> VerbumErrorState(
@@ -186,7 +181,6 @@ private fun BibleReaderContent(
 
             Box(modifier = modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Toolbar
                     ReadingToolbar(
                         bookName = uiState.bookName,
                         chapter = uiState.chapter,
@@ -219,7 +213,6 @@ private fun BibleReaderContent(
                         )
                     }
 
-                    // Reading surface
                     when (uiState.readingMode) {
                         ReadingMode.SCROLL -> {
                             ScrollReadingView(
@@ -230,10 +223,11 @@ private fun BibleReaderContent(
                                 onVerseClick = onVerseClick,
                                 onLoadNextChapter = onLoadNextChapter,
                                 onVisibleChapterChange = onVisibleChapterChange,
-                                  onVisibleVerseChange = onVisibleVerseChange,
-                                  targetVerses = uiState.targetVerses,
-                                  targetVerseRange = uiState.targetVerseRange,
-                                  onTargetVerseConsumed = onTargetVerseConsumed,
+                                onVisibleVerseChange = onVisibleVerseChange,
+                                targetVerses = uiState.targetVerses,
+                                targetChapter = uiState.targetChapter,
+                                focusedTargetVerse = uiState.focusedTargetVerse,
+                                scrollTriggerCounter = uiState.scrollTriggerCounter,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -246,13 +240,16 @@ private fun BibleReaderContent(
                                 theme = theme,
                                 onVerseClick = onVerseClick,
                                 onChapterChange = onChapterSelected,
+                                targetVerses = uiState.targetVerses,
+                                targetChapter = uiState.targetChapter,
+                                focusedTargetVerse = uiState.focusedTargetVerse,
+                                scrollTriggerCounter = uiState.scrollTriggerCounter,
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
 
-                // Chapter navigator overlay
                 AnimatedVisibility(
                     visible = uiState.showChapterNav,
                     enter = fadeIn(),
@@ -268,7 +265,6 @@ private fun BibleReaderContent(
                     )
                 }
 
-                // Search results overlay
                 SearchResultsOverlay(
                     results = uiState.searchResults,
                     theme = theme,
@@ -277,61 +273,25 @@ private fun BibleReaderContent(
                     visible = uiState.searchResults.isNotEmpty(),
                 )
 
-                // Floating navigation controls for target verses
-                if (uiState.targetVerseLocations.isNotEmpty()) {
-                    Column(
+                // Floating passage navigation pill (matches iOS multi-segment stepping pill)
+                val activeSegment = uiState.activeSegment
+                if (activeSegment != null && uiState.targetSegments.isNotEmpty()) {
+                    PassageNavigationPill(
+                        activeSegment = activeSegment,
+                        currentIndex = uiState.currentSegmentIndex,
+                        totalSegments = uiState.targetSegments.size,
+                        currentBookId = uiState.bookId,
+                        nextSegment = uiState.nextSegment,
+                        hasPrevious = uiState.hasPreviousSegment,
+                        hasNext = uiState.hasNextSegment,
+                        theme = theme,
+                        onPrevious = onPreviousSegment,
+                        onNext = onNextSegment,
+                        onDismiss = onDismissPassages,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp)
-                            .padding(bottom = 100.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Previous verse button
-                        IconButton(
-                            onClick = goToPreviousTargetVerse,
-                            enabled = hasPreviousTargetVerse(),
-                            modifier = Modifier
-                                .size(50.dp)
-                                .shadow(
-                                    elevation = 8.dp,
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                                )
-                                .background(
-                                    color = theme.toolbarBackground,
-                                    shape = CircleShape,
-                                ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowUp,
-                                contentDescription = "Previous target verse",
-                                tint = theme.accentColor,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        // Next verse button
-                        IconButton(
-                            onClick = goToNextTargetVerse,
-                            enabled = hasNextTargetVerse(),
-                            modifier = Modifier
-                                .size(50.dp)
-                                .shadow(
-                                    elevation = 8.dp,
-                                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                                )
-                                .background(
-                                    color = theme.toolbarBackground,
-                                    shape = CircleShape,
-                                ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = "Next target verse",
-                                tint = theme.accentColor,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                    )
                 }
 
                 // Bottom sheet for verse actions
@@ -346,12 +306,133 @@ private fun BibleReaderContent(
                             crossReferences = uiState.crossReferences,
                             isLoadingCrossReferences = uiState.isLoadingCrossReferences,
                             onBookmark = { onBookmarkClick(verse) },
-                            onShare = { /* share intent */ },
+                            onShare = {
+                                val text = "\"${verse.text}\"\n— ${verse.bookName} ${verse.chapter}:${verse.verseNumber}\n\nShared from Verbum Dei"
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share Verse"))
+                            },
                             onAskAi = { onAskAi(verse) },
+                            onCrossReferenceClick = onOpenCrossReference,
                             onDismiss = onDismissVerseActions,
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassageNavigationPill(
+    activeSegment: ScriptureTargetSegment,
+    currentIndex: Int,
+    totalSegments: Int,
+    currentBookId: Int,
+    nextSegment: ScriptureTargetSegment?,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    theme: ReadingTheme,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .shadow(elevation = 10.dp, shape = RoundedCornerShape(24.dp)),
+        shape = RoundedCornerShape(24.dp),
+        color = theme.toolbarBackground,
+        border = BorderStroke(1.dp, theme.accentColor.copy(alpha = 0.2f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = activeSegment.label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = theme.textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (totalSegments > 1) {
+                    Text(
+                        text = "Passage ${currentIndex + 1} of $totalSegments",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.textColor.copy(alpha = 0.65f),
+                    )
+                }
+            }
+
+            if (hasPrevious) {
+                Surface(
+                    onClick = onPrevious,
+                    shape = CircleShape,
+                    color = theme.accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = "Previous passage",
+                            tint = theme.accentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            if (hasNext && nextSegment != null) {
+                val nextLabel = if (nextSegment.bookId == currentBookId) {
+                    "Next: ${nextSegment.shortLabel}"
+                } else {
+                    "Next: ${nextSegment.label}"
+                }
+                Surface(
+                    onClick = onNext,
+                    shape = CircleShape,
+                    color = theme.accentColor,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = nextLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = "Next passage",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(28.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Clear highlight",
+                    tint = theme.textColor.copy(alpha = 0.6f),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
@@ -365,6 +446,7 @@ private fun VerseActionsSheet(
     onBookmark: () -> Unit,
     onShare: () -> Unit,
     onAskAi: () -> Unit,
+    onCrossReferenceClick: (BibleCrossReference) -> Unit,
     onDismiss: () -> Unit,
 ) {
     Column(
@@ -393,7 +475,7 @@ private fun VerseActionsSheet(
                     contentDescription = "Bookmark",
                 )
                 Spacer(Modifier.width(VerbumSpacing.sm))
-                Text("Bookmark")
+                Text(if (verse.isBookmarked) "Remove Bookmark" else "Bookmark")
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -414,6 +496,7 @@ private fun VerseActionsSheet(
             text = "Related passages",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = VerbumSpacing.sm),
         )
         when {
             isLoadingCrossReferences -> Text(
@@ -424,12 +507,17 @@ private fun VerseActionsSheet(
                 text = "No related passages found.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            else -> crossReferences.forEach { reference ->
+            else -> crossReferences.take(8).forEach { reference ->
+                val refText = "${reference.toBookName} ${reference.toChapter}:${reference.toVerseStart}" +
+                    if (reference.toVerseEnd > reference.toVerseStart) "-${reference.toVerseEnd}" else ""
                 Text(
-                    text = "${reference.toBookName} ${reference.toChapter}:${reference.toVerseStart}" +
-                        if (reference.toVerseEnd > reference.toVerseStart) "-${reference.toVerseEnd}" else "",
+                    text = refText,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(vertical = VerbumSpacing.xs),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCrossReferenceClick(reference) }
+                        .padding(vertical = VerbumSpacing.xs),
                 )
             }
         }
@@ -445,101 +533,49 @@ private fun BibleReaderPreview(
 ) {
     VerbumTheme(liturgicalSeason = variant.season, darkTheme = variant.darkTheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            Column {
-                ReadingThemeType.entries.forEach { themeType ->
-                    Text(
-                        text = "Reader Theme: ${themeType.displayName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            horizontal = VerbumSpacing.md,
-                            vertical = VerbumSpacing.sm
-                        ),
-                    )
-                    BibleReaderContent(
-                        uiState = BibleReaderUiState.Loaded(
-                            bookName = "John",
+            BibleReaderContent(
+                uiState = BibleReaderUiState.Loaded(
+                    bookId = 50,
+                    bookName = "John",
+                    chapter = 1,
+                    totalChapters = 21,
+                    verses = listOf(
+                        Verse(50, "John", 1, 1, "In the beginning was the Word, and the Word was with God, and the Word was God."),
+                    ),
+                    chapterBlocks = listOf(
+                        ChapterBlock(
                             chapter = 1,
-                            totalChapters = 21,
                             verses = listOf(
-                                Verse(
-                                    50,
-                                    "John",
-                                    1,
-                                    1,
-                                    "In the beginning was the Word, and the Word was with God, and the Word was God."
-                                ),
-                                Verse(50, "John", 1, 2, "He was in the beginning with God."),
-                                Verse(
-                                    50,
-                                    "John",
-                                    1,
-                                    3,
-                                    "All things were made through him, and without him was not any thing made that was made."
-                                ),
+                                Verse(50, "John", 1, 1, "In the beginning was the Word, and the Word was with God, and the Word was God."),
                             ),
-                            chapterBlocks = listOf(
-                                ChapterBlock(
-                                    chapter = 1,
-                                    verses = listOf(
-                                        Verse(
-                                            50,
-                                            "John",
-                                            1,
-                                            1,
-                                            "In the beginning was the Word, and the Word was with God, and the Word was God."
-                                        ),
-                                        Verse(
-                                            50,
-                                            "John",
-                                            1,
-                                            2,
-                                            "He was in the beginning with God."
-                                        ),
-                                        Verse(
-                                            50,
-                                            "John",
-                                            1,
-                                            3,
-                                            "All things were made through him, and without him was not any thing made that was made."
-                                        ),
-                                    ),
-                                ),
-                            ),
-                            themeType = themeType,
-                            targetVerses = emptySet(),
-                            targetVerseRange = null,
-                            targetVerseLocations = emptyList(),
-                            currentTargetIndex = 0,
                         ),
-                        onNavigateBack = {},
-                        onVerseClick = {},
-                        onDismissVerseActions = {},
-                        onBookmarkClick = {},
-                        onPreviousChapter = {},
-                        onNextChapter = {},
-                        onChapterSelected = {},
-                        onLoadNextChapter = {},
-                        onReadingModeChange = {},
-                        onThemeChange = {},
-                        onToggleChapterNav = {},
-                        onToggleSearch = {},
-                        onSearchQueryChange = {},
-                        onSearch = {},
-                        onClearSearch = {},
-                        onSuggestionClick = {},
-                        onSearchResultClick = {},
-                        onVisibleChapterChange = {},
-                        onVisibleVerseChange = { _, _ -> },
-                        onTargetVerseConsumed = {},
-                        onAskAi = {},
-                        goToPreviousTargetVerse = {},
-                        hasPreviousTargetVerse = { false },
-                        goToNextTargetVerse = {},
-                        hasNextTargetVerse = { false },
-                    )
-                }
-            }
+                    ),
+                ),
+                onNavigateBack = {},
+                onVerseClick = {},
+                onDismissVerseActions = {},
+                onBookmarkClick = {},
+                onOpenCrossReference = {},
+                onPreviousChapter = {},
+                onNextChapter = {},
+                onChapterSelected = {},
+                onLoadNextChapter = {},
+                onReadingModeChange = {},
+                onThemeChange = {},
+                onToggleChapterNav = {},
+                onToggleSearch = {},
+                onSearchQueryChange = {},
+                onSearch = {},
+                onClearSearch = {},
+                onSuggestionClick = {},
+                onSearchResultClick = {},
+                onVisibleChapterChange = {},
+                onVisibleVerseChange = { _, _ -> },
+                onAskAi = {},
+                onPreviousSegment = {},
+                onNextSegment = {},
+                onDismissPassages = {},
+            )
         }
     }
 }

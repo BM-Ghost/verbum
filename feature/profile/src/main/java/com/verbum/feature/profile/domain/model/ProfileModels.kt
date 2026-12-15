@@ -22,3 +22,13 @@ data class ProfileStats(
     val bookmarks: Int,
     val reflectionsPosted: Int,
 )
+
+data class SavedBookmarkItem(
+    val bookId: Int,
+    val bookName: String,
+    val chapter: Int,
+    val verse: Int,
+    val text: String,
+) {
+    val id: String get() = "${bookId}_${chapter}_${verse}"
+}

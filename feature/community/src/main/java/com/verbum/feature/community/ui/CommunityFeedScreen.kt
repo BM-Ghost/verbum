@@ -1,13 +1,11 @@
 package com.verbum.feature.community.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,287 +13,228 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.automirrored.filled.Comment
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.VolunteerActivism
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.verbum.core.ui.components.VerbumErrorState
-import com.verbum.core.ui.components.VerbumLoadingIndicator
-import com.verbum.core.ui.theme.CrimsonTextFamily
-import com.verbum.core.ui.theme.VerbumSpacing
-import androidx.compose.material3.Surface
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.verbum.core.ui.theme.CrimsonTextFamily
 import com.verbum.core.ui.theme.VerbumPreviewVariant
 import com.verbum.core.ui.theme.VerbumPreviewVariantProvider
+import com.verbum.core.ui.theme.VerbumSpacing
 import com.verbum.core.ui.theme.VerbumTheme
-import com.verbum.feature.community.domain.model.CommunityPost
-import com.verbum.feature.community.domain.model.PostAuthor
 
 @Composable
 fun CommunityFeedScreen(
-    onCreatePost: () -> Unit,
-    onProfileClick: (userId: String) -> Unit,
-    modifier: Modifier = Modifier,
-    viewModel: CommunityViewModel = hiltViewModel(),
-) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-    CommunityFeedContent(
-        uiState = uiState,
-        onCreatePost = onCreatePost,
-        onProfileClick = onProfileClick,
-        onAmenClick = viewModel::onAmenPost,
-        modifier = modifier,
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CommunityFeedContent(
-    uiState: CommunityUiState,
-    onCreatePost: () -> Unit,
-    onProfileClick: (String) -> Unit,
-    onAmenClick: (String) -> Unit,
+    onCreatePost: () -> Unit = {},
+    onProfileClick: (userId: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Community",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                        )
-                        Text(
-                            text = "Faith & Fellowship",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                ),
+    val primary = MaterialTheme.colorScheme.primary
+    val container = MaterialTheme.colorScheme.primaryContainer
+    val surface = MaterialTheme.colorScheme.surface
+    val onContainer = MaterialTheme.colorScheme.onPrimaryContainer
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = VerbumSpacing.screenPadding, vertical = VerbumSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(VerbumSpacing.xl),
+    ) {
+        // Header
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Community",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onCreatePost,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Create Post")
-            }
-        },
-        modifier = modifier,
-    ) { innerPadding ->
-        when (uiState) {
-            is CommunityUiState.Loading -> VerbumLoadingIndicator(
-                modifier = Modifier.padding(innerPadding),
+            Text(
+                text = "Fellowship in Sacred Scripture",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            is CommunityUiState.Error -> VerbumErrorState(
-                message = uiState.message,
-                onRetry = {},
-                modifier = Modifier.padding(innerPadding),
-            )
-            is CommunityUiState.Loaded -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding() + VerbumSpacing.sm,
-                        bottom = innerPadding.calculateBottomPadding() + 80.dp,
-                        start = VerbumSpacing.screenPadding,
-                        end = VerbumSpacing.screenPadding,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(VerbumSpacing.md),
-                ) {
-                    items(uiState.posts, key = { it.id }) { post ->
-                        CommunityPostCard(
-                            post = post,
-                            onProfileClick = { onProfileClick(post.author.id) },
-                            onAmenClick = { onAmenClick(post.id) },
+        }
+
+        // Hero Coming Soon Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    ambientColor = primary.copy(alpha = 0.08f),
+                    spotColor = primary.copy(alpha = 0.08f),
+                )
+                .clip(RoundedCornerShape(24.dp))
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primary.copy(alpha = 0.16f), container, surface),
+                            center = Offset(size.width * 0.5f, size.height * 0.1f),
+                            radius = size.maxDimension * 0.9f,
                         )
-                    }
+                    )
                 }
+                .border(BorderStroke(1.dp, primary.copy(alpha = 0.12f)), RoundedCornerShape(24.dp))
+                .padding(VerbumSpacing.xl),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(VerbumSpacing.md),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(primary.copy(alpha = 0.14f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(primary.copy(alpha = 0.1f)),
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.Groups,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+
+                Surface(shape = CircleShape, color = primary) {
+                    Text(
+                        text = "COMING SOON",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            letterSpacing = 2.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+
+                Text(
+                    text = "Catholic Community",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = CrimsonTextFamily,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = onContainer,
+                )
+
+                Text(
+                    text = "We're building a reverent space to share daily reflections, pray for one another's intentions, and study Scripture together.",
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    color = onContainer.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
+
+        // Upcoming highlights preview
+        Column(verticalArrangement = Arrangement.spacedBy(VerbumSpacing.sm)) {
+            Text(
+                text = "WHAT'S COMING",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            CommunityPreviewRow(
+                icon = Icons.Outlined.Forum,
+                title = "Daily Mass Reflections",
+                subtitle = "Discuss the day's Gospel and share insights with fellow readers.",
+            )
+            CommunityPreviewRow(
+                icon = Icons.Outlined.VolunteerActivism,
+                title = "Prayer Intentions Wall",
+                subtitle = "Lift up intentions and tap Amen to pray for others in real time.",
+            )
+            CommunityPreviewRow(
+                icon = Icons.Outlined.AutoStories,
+                title = "Parish & Study Circles",
+                subtitle = "Read through books of the Bible together with your community.",
+            )
+        }
+
+        Spacer(Modifier.height(96.dp))
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CommunityPostCard(
-    post: CommunityPost,
-    onProfileClick: () -> Unit,
-    onAmenClick: () -> Unit,
+private fun CommunityPreviewRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
+    Surface(
         shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(VerbumSpacing.lg)) {
-            // Author row
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable(onClick = onProfileClick),
+        Row(
+            modifier = Modifier.padding(VerbumSpacing.md),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.md),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
             ) {
-                // Avatar
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = post.author.displayName.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
-                Spacer(Modifier.width(VerbumSpacing.sm))
-                Text(
-                    text = post.author.displayName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-
-            Spacer(Modifier.height(VerbumSpacing.sm))
-
-            // Post content
-            Text(
-                text = post.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            // Verse reference card within post
-            post.verseText?.let { verseText ->
-                Spacer(Modifier.height(VerbumSpacing.sm))
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Column(modifier = Modifier.padding(VerbumSpacing.sm)) {
-                        post.verseReference?.let { ref ->
-                            Text(
-                                text = ref,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Text(
-                            text = "\"$verseText\"",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = CrimsonTextFamily,
-                                fontStyle = FontStyle.Italic,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            // Tags
-            if (post.tags.isNotEmpty()) {
-                Spacer(Modifier.height(VerbumSpacing.sm))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(VerbumSpacing.xs)) {
-                    post.tags.forEach { tag ->
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            ),
-                            border = null,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(VerbumSpacing.sm))
-
-            // Actions: Amen + Comment
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onAmenClick, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Outlined.FavoriteBorder,
-                            contentDescription = "Amen",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(VerbumSpacing.xs))
-                    Text(
-                        text = "${post.amenCount} Amen",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Comment,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(VerbumSpacing.xs))
-                    Text(
-                        text = "${post.commentCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -308,35 +247,7 @@ private fun CommunityFeedPreview(
 ) {
     VerbumTheme(liturgicalSeason = variant.season, darkTheme = variant.darkTheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            CommunityFeedContent(
-            uiState = CommunityUiState.Loaded(
-                posts = listOf(
-                    CommunityPost(
-                        id = "1",
-                        author = PostAuthor("u1", "Maria Santos"),
-                        content = "Today's reading reminded me of God's infinite mercy. Let us always trust in His plan.",
-                        verseReference = "John 3:16",
-                        verseText = "For God so loved the world that he gave his only Son...",
-                        tags = listOf("Easter", "Gospel"),
-                        amenCount = 24,
-                        commentCount = 5,
-                        createdAt = System.currentTimeMillis(),
-                    ),
-                    CommunityPost(
-                        id = "2",
-                        author = PostAuthor("u2", "Fr. James"),
-                        content = "A beautiful reflection: The Eucharist is the source and summit of our faith.",
-                        tags = listOf("Eucharist", "reflection"),
-                        amenCount = 67,
-                        commentCount = 12,
-                        createdAt = System.currentTimeMillis(),
-                    ),
-                ),
-            ),
-            onCreatePost = {},
-            onProfileClick = {},
-            onAmenClick = {},
-            )
+            CommunityFeedScreen()
         }
     }
 }

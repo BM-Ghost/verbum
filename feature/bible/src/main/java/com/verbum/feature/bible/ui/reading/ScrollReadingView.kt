@@ -67,13 +67,15 @@ fun ScrollReadingView(
     onVisibleChapterChange: (Int) -> Unit,
     onVisibleVerseChange: (chapter: Int, verse: Int) -> Unit,
     targetVerses: Set<Int> = emptySet(),
-    targetVerseRange: Pair<Int, Int>? = null,
-    onTargetVerseConsumed: () -> Unit = {},
+    targetChapter: Int? = null,
+    focusedTargetVerse: Int? = null,
+    scrollTriggerCounter: Int = 0,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    // Scroll to requested chapter header when chapter changes via toolbar/chapter picker.
-    LaunchedEffect(currentChapter, chapters) {
+    // Scroll to requested chapter header when chapter changes via toolbar/chapter picker (and no target verse is overriding).
+    LaunchedEffect(currentChapter, chapters.size) {
+        if (focusedTargetVerse != null && targetChapter == currentChapter) return@LaunchedEffect
         var targetIndex = -1
         var index = 0
         chapters.forEachIndexed { chapterIndex, block ->
@@ -117,16 +119,17 @@ fun ScrollReadingView(
         }
     }
 
-    // Scroll to requested verses in current chapter.
-    LaunchedEffect(currentChapter, targetVerses, chapters) {
-        val firstTarget = targetVerses.minOrNull() ?: return@LaunchedEffect
+    // Scroll reliably to the active target segment's first verse (even when offscreen).
+    LaunchedEffect(scrollTriggerCounter, targetChapter, focusedTargetVerse, chapters.size) {
+        val targetCh = targetChapter ?: return@LaunchedEffect
+        val firstTarget = focusedTargetVerse ?: targetVerses.minOrNull() ?: return@LaunchedEffect
         var targetIndex = -1
         var index = 0
         chapters.forEachIndexed { chapterIndex, block ->
             if (chapterIndex > 0) index += 1 // divider
             index += 1 // header
             block.verses.forEach { v ->
-                if (block.chapter == currentChapter && v.verseNumber == firstTarget) {
+                if (block.chapter == targetCh && v.verseNumber == firstTarget) {
                     targetIndex = index
                     return@forEach
                 }
@@ -137,7 +140,6 @@ fun ScrollReadingView(
         if (targetIndex >= 0) {
             listState.animateScrollToItem(targetIndex)
         }
-        onTargetVerseConsumed()
     }
 
     // Trigger loading next chapter when near the end
@@ -332,13 +334,13 @@ fun ScrollReadingView(
                         items = block.verses,
                         key = { "v_${block.chapter}_${it.verseNumber}" },
                     ) { verse ->
+                        val chapterTargets = if (targetChapter == block.chapter) targetVerses else emptySet()
                         ThemedVerseItem(
                             verse = verse,
                             theme = theme,
                             isFirstVerse = verse.verseNumber == 1 && theme.showDropCap,
                             onClick = { onVerseClick(verse) },
-                            targetVerses = targetVerses,
-                            targetVerseRange = targetVerseRange,
+                            targetVerses = chapterTargets,
                         )
                     }
                 }

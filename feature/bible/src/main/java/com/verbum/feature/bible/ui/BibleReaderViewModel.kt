@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.verbum.core.common.extensions.asResult
+import com.verbum.core.common.model.ScriptureTargetSegment
+import com.verbum.core.common.model.VerseLocation
 import com.verbum.core.common.result.VerbumResult
 import com.verbum.feature.bible.data.BibleRepository
 import com.verbum.feature.bible.domain.GetChapterCountUseCase
@@ -15,7 +17,6 @@ import com.verbum.feature.bible.domain.model.Verse
 import com.verbum.feature.bible.ui.reading.ChapterBlock
 import com.verbum.feature.bible.ui.reading.ReadingMode
 import com.verbum.feature.bible.ui.reading.theme.ReadingThemeType
-import com.verbum.feature.bible.ui.TargetVerseLocation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -51,8 +51,8 @@ class BibleReaderViewModel @Inject constructor(
     private var pendingNavigationChapter: Int? = null
     private var searchJob: Job? = null
     private var suggestionJob: Job? = null
-    private var onBookSwitchNeeded: ((Int, Int, Int) -> Unit)? = null
-    private var pendingTargetVerses: List<Verse>? = null
+    private var onPassageSwitchNeeded: ((List<ScriptureTargetSegment>, Int) -> Unit)? = null
+    private var pendingSegments: Pair<List<ScriptureTargetSegment>, Int>? = null
 
     private val _uiState = MutableStateFlow<BibleReaderUiState>(BibleReaderUiState.Loading)
     val uiState: StateFlow<BibleReaderUiState> = _uiState.asStateFlow()
@@ -85,7 +85,8 @@ class BibleReaderViewModel @Inject constructor(
                 val mode = when {
                     savedMode != null && resolvedTheme.allowedModes?.contains(savedMode.name) != false -> savedMode
                     resolvedTheme.allowedModes != null ->
-                        ReadingMode.entries.firstOrNull { it.name in (resolvedTheme.allowedModes ?: emptyList()) } ?: ReadingMode.SCROLL
+                        ReadingMode.entries.firstOrNull { it.name in (resolvedTheme.allowedModes ?: emptyList()) }
+                            ?: ReadingMode.SCROLL
                     else -> savedMode ?: loaded.readingMode
                 }
                 _uiState.value = loaded.copy(themeType = theme, readingMode = mode)
@@ -119,6 +120,7 @@ class BibleReaderViewModel @Inject constructor(
                     is VerbumResult.Success -> {
                         val verses = result.data
                         val existingState = (_uiState.value as? BibleReaderUiState.Loaded) ?: existing
+                        val bookName = verses.firstOrNull()?.bookName.orEmpty()
 
                         val existingBlocks = existingState?.chapterBlocks.orEmpty()
                         val newBlock = ChapterBlock(chapter = chapter, verses = verses)
@@ -128,11 +130,29 @@ class BibleReaderViewModel @Inject constructor(
                             (existingBlocks + newBlock).sortedBy { it.chapter }
                         }
 
-                        val loadedState = BibleReaderUiState.Loaded(
-                            bookName = verses.firstOrNull()?.bookName.orEmpty(),
+                        val initVerse = pendingInitialVerse
+                        val initialSegs = existingState?.targetSegments ?: if (initVerse != null) {
+                            listOf(ScriptureTargetSegment(bookId, bookName, chapter, listOf(initVerse)))
+                        } else {
+                            emptyList()
+                        }
+                        val initialTargetVerses = existingState?.targetVerses
+                            ?: if (initVerse != null) setOf(initVerse) else emptySet()
+                        val initialTargetChapter = existingState?.targetChapter
+                            ?: if (initVerse != null) chapter else null
+                        val initialFocusedVerse = existingState?.focusedTargetVerse ?: initVerse
+                        val initialScrollTrigger = existingState?.scrollTriggerCounter
+                            ?: if (initVerse != null) 1 else 0
+
+                        pendingInitialVerse = null
+
+                        BibleReaderUiState.Loaded(
+                            bookId = bookId,
+                            bookName = bookName,
                             chapter = chapter,
                             totalChapters = totalChapters.value,
                             verses = verses,
+                            selectedVerse = existingState?.selectedVerse,
                             readingMode = existingState?.readingMode ?: ReadingMode.SCROLL,
                             themeType = existingState?.themeType ?: ReadingThemeType.CLASSIC,
                             chapterBlocks = updatedBlocks,
@@ -142,32 +162,131 @@ class BibleReaderViewModel @Inject constructor(
                             searchSuggestions = existingState?.searchSuggestions.orEmpty(),
                             searchResults = existingState?.searchResults.orEmpty(),
                             isLoadingNextChapter = existingState?.isLoadingNextChapter ?: false,
-                            targetVerses = existingState?.targetVerses ?: if (pendingInitialVerse != null) setOf(pendingInitialVerse!!) else emptySet(),
-                            targetVerseRange = existingState?.targetVerseRange,
-                            currentTargetIndex = existingState?.currentTargetIndex ?: 0,
-                            targetVerseLocations = existingState?.targetVerseLocations ?: if (pendingInitialVerse != null) {
-                                listOf(TargetVerseLocation(bookId, verses.firstOrNull()?.bookName.orEmpty(), chapter, pendingInitialVerse!!))
-                            } else emptyList(),
+                            targetSegments = initialSegs,
+                            currentSegmentIndex = existingState?.currentSegmentIndex ?: 0,
+                            targetVerses = initialTargetVerses,
+                            targetChapter = initialTargetChapter,
+                            focusedTargetVerse = initialFocusedVerse,
+                            scrollTriggerCounter = initialScrollTrigger,
                             crossReferences = existingState?.crossReferences.orEmpty(),
                             isLoadingCrossReferences = existingState?.isLoadingCrossReferences ?: false,
                             currentVerse = existingState?.currentVerse ?: 1,
                         )
-                        
-                        loadedState.also { pendingInitialVerse = null }
                     }
                     is VerbumResult.Error -> BibleReaderUiState.Error("Failed to load chapter")
                 }
-                
-                // Apply pending target verses if state is now Loaded
+
                 val currentState = _uiState.value
-                if (currentState is BibleReaderUiState.Loaded && pendingTargetVerses != null) {
-                    Timber.d("observeVerses: Applying pending target verses (${pendingTargetVerses!!.size})")
-                    val tempVerses = pendingTargetVerses
-                    pendingTargetVerses = null
-                    setTargetVerses(tempVerses!!)
+                val queued = pendingSegments
+                if (currentState is BibleReaderUiState.Loaded && queued != null) {
+                    pendingSegments = null
+                    setTargetSegments(queued.first, queued.second)
                 }
             }
             .launchIn(viewModelScope)
+    }
+
+    fun setPassageSwitchCallback(callback: (List<ScriptureTargetSegment>, Int) -> Unit) {
+        onPassageSwitchNeeded = callback
+    }
+
+    fun setTargetSegments(segments: List<ScriptureTargetSegment>, startIndex: Int = 0) {
+        if (segments.isEmpty()) return
+        val safeIndex = startIndex.coerceIn(0, segments.lastIndex)
+        val current = _uiState.value as? BibleReaderUiState.Loaded
+        if (current == null) {
+            pendingSegments = segments to safeIndex
+            return
+        }
+        applySegment(current, segments, safeIndex)
+    }
+
+    fun setTargetVerses(verses: List<Verse>, tappedVerse: Verse? = null) {
+        if (verses.isEmpty()) return
+        val segments = ScriptureTargetSegment.fromOrderedLocations(
+            verses.map { VerseLocation(it.bookId, it.bookName, it.chapter, it.verseNumber) }
+        )
+        val startIndex = if (tappedVerse != null) {
+            segments.indexOfFirst {
+                it.bookId == tappedVerse.bookId &&
+                    it.chapter == tappedVerse.chapter &&
+                    tappedVerse.verseNumber in it.verses
+            }.coerceAtLeast(0)
+        } else {
+            0
+        }
+        setTargetSegments(segments, startIndex)
+    }
+
+    fun goToNextSegment() {
+        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
+        if (!current.hasNextSegment) return
+        val nextIndex = current.currentSegmentIndex + 1
+        applySegment(current, current.targetSegments, nextIndex)
+    }
+
+    fun goToPreviousSegment() {
+        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
+        if (!current.hasPreviousSegment) return
+        val prevIndex = current.currentSegmentIndex - 1
+        applySegment(current, current.targetSegments, prevIndex)
+    }
+
+    fun clearTargetSegments() {
+        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
+        _uiState.value = current.copy(
+            targetSegments = emptyList(),
+            currentSegmentIndex = 0,
+            targetVerses = emptySet(),
+            targetChapter = null,
+            focusedTargetVerse = null,
+        )
+    }
+
+    private fun applySegment(
+        current: BibleReaderUiState.Loaded,
+        segments: List<ScriptureTargetSegment>,
+        index: Int,
+    ) {
+        val target = segments.getOrNull(index) ?: return
+
+        if (target.bookId != bookId) {
+            onPassageSwitchNeeded?.invoke(segments, index)
+            return
+        }
+
+        val targetSet = target.verses.toSet()
+        val firstVerse = target.firstVerse
+        val nextCounter = current.scrollTriggerCounter + 1
+
+        if (target.chapter != current.chapter) {
+            pendingNavigationChapter = if (current.readingMode == ReadingMode.SCROLL) target.chapter else null
+            val loadedBlock = current.chapterBlocks.firstOrNull { it.chapter == target.chapter }
+            _uiState.value = current.copy(
+                chapter = target.chapter,
+                verses = loadedBlock?.verses ?: current.verses,
+                targetSegments = segments,
+                currentSegmentIndex = index,
+                targetVerses = targetSet,
+                targetChapter = target.chapter,
+                focusedTargetVerse = firstVerse,
+                scrollTriggerCounter = nextCounter,
+            )
+            if (selectedChapter.value != target.chapter) {
+                selectedChapter.value = target.chapter
+            }
+            recordProgress(target.chapter, firstVerse)
+        } else {
+            _uiState.value = current.copy(
+                targetSegments = segments,
+                currentSegmentIndex = index,
+                targetVerses = targetSet,
+                targetChapter = target.chapter,
+                focusedTargetVerse = firstVerse,
+                scrollTriggerCounter = nextCounter,
+            )
+            recordProgress(target.chapter, firstVerse)
+        }
     }
 
     fun onPreviousChapter() {
@@ -186,7 +305,6 @@ class BibleReaderViewModel @Inject constructor(
 
     fun onVisibleChapterChange(chapter: Int) {
         val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-
         val pending = pendingNavigationChapter
         if (pending != null) {
             if (chapter == pending) {
@@ -195,7 +313,6 @@ class BibleReaderViewModel @Inject constructor(
                 return
             }
         }
-
         if (current.chapter != chapter) {
             _uiState.value = current.copy(chapter = chapter)
             recordProgress(chapter)
@@ -230,7 +347,6 @@ class BibleReaderViewModel @Inject constructor(
         if (selectedChapter.value != chapter) {
             selectedChapter.value = chapter
         }
-
         recordProgress(chapter)
     }
 
@@ -348,8 +464,7 @@ class BibleReaderViewModel @Inject constructor(
             searchResults = emptyList(),
         )
 
-        // While typing, show lightweight suggestions only.
-        if (query.length >= 2 && parseInReaderShorthand(query.trim(), current.chapter) == null) {
+        if (query.length >= 2 && searchBible.parseInReaderShorthand(query.trim(), current.chapter) == null) {
             suggestionJob = viewModelScope.launch {
                 delay(300)
                 val results = searchBible(query)
@@ -365,25 +480,24 @@ class BibleReaderViewModel @Inject constructor(
         val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
         val q = current.searchQuery.trim()
 
-        val nav = parseInReaderShorthand(q, current.chapter)
+        val nav = searchBible.parseInReaderShorthand(q, current.chapter)
         if (nav != null) {
             suggestionJob?.cancel()
             searchJob?.cancel()
-            val targetVerses = if (nav.verse != null) setOf(nav.verse) else emptySet()
-            val targetLocations = if (nav.verse != null) {
-                listOf(TargetVerseLocation(bookId, current.bookName, nav.chapter, nav.verse))
-            } else emptyList()
-            _uiState.value = current.copy(
+            val cleaned = current.copy(
                 showSearch = false,
                 searchQuery = "",
                 searchSuggestions = emptyList(),
                 searchResults = emptyList(),
-                targetVerses = targetVerses,
-                targetVerseLocations = targetLocations,
             )
-            if (nav.chapter != current.chapter) {
-                navigateToChapter(nav.chapter)
-            }
+            _uiState.value = cleaned
+            val segment = ScriptureTargetSegment(
+                bookId = bookId,
+                bookName = current.bookName,
+                chapter = nav.chapter.coerceIn(1, current.totalChapters.coerceAtLeast(1)),
+                verses = nav.verses.ifEmpty { listOf(1) },
+            )
+            applySegment(cleaned, listOf(segment), 0)
             return
         }
 
@@ -391,7 +505,7 @@ class BibleReaderViewModel @Inject constructor(
 
         suggestionJob?.cancel()
         searchJob?.cancel()
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             val results = searchBible(q)
             val updated = _uiState.value as? BibleReaderUiState.Loaded ?: return@launch
             _uiState.value = updated.copy(
@@ -416,214 +530,43 @@ class BibleReaderViewModel @Inject constructor(
         suggestionJob?.cancel()
         searchJob?.cancel()
         val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        _uiState.value = current.copy(
+        val pool = current.searchSuggestions.ifEmpty { listOf(verse) }
+        val cleaned = current.copy(
             showSearch = false,
             searchQuery = "",
             searchSuggestions = emptyList(),
             searchResults = emptyList(),
-            targetVerses = setOf(verse.verseNumber),
-            targetVerseLocations = listOf(TargetVerseLocation(verse.bookId, verse.bookName, verse.chapter, verse.verseNumber)),
         )
-        selectedChapter.value = verse.chapter
+        _uiState.value = cleaned
+        setTargetVerses(pool, tappedVerse = verse)
     }
 
     fun onSearchResultClick(verse: Verse) {
         suggestionJob?.cancel()
+        searchJob?.cancel()
         val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        _uiState.value = current.copy(
+        val pool = current.searchResults.ifEmpty { listOf(verse) }
+        val cleaned = current.copy(
             showSearch = false,
             searchResults = emptyList(),
             searchQuery = "",
             searchSuggestions = emptyList(),
-            targetVerses = setOf(verse.verseNumber),
-            targetVerseLocations = listOf(TargetVerseLocation(verse.bookId, verse.bookName, verse.chapter, verse.verseNumber)),
         )
-        selectedChapter.value = verse.chapter
+        _uiState.value = cleaned
+        setTargetVerses(pool, tappedVerse = verse)
     }
 
-    fun onTargetVerseConsumed() {
-        // No-op - highlights persist until book exit
-    }
-
-    fun hasNextTargetVerse(): Boolean {
-        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return false
-        val result = current.currentTargetIndex < current.targetVerseLocations.size - 1
-        Timber.d("hasNextTargetVerse: currentTargetIndex=${current.currentTargetIndex}, totalLocations=${current.targetVerseLocations.size}, result=$result")
-        return result
-    }
-
-    fun hasPreviousTargetVerse(): Boolean {
-        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return false
-        val result = current.currentTargetIndex > 0
-        Timber.d("hasPreviousTargetVerse: currentTargetIndex=${current.currentTargetIndex}, result=$result")
-        return result
-    }
-
-    fun goToNextTargetVerse() {
+    fun onOpenCrossReference(reference: com.verbum.feature.bible.domain.model.BibleCrossReference) {
         val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        Timber.d("goToNextTargetVerse called")
-        if (!hasNextTargetVerse()) {
-            Timber.d("No next target verse available")
-            return
-        }
-        
-        // Find the next location with a different book or chapter
-        val nextLocation = current.targetVerseLocations
-            .drop(current.currentTargetIndex + 1)
-            .firstOrNull { it.bookId != bookId || it.chapter != current.chapter }
-        
-        if (nextLocation != null) {
-            // Navigate to the next chapter/book
-            val newIndex = current.targetVerseLocations.indexOf(nextLocation)
-            Timber.d("Navigating to next chapter/book: index=$newIndex, location=${nextLocation.bookName} ${nextLocation.chapter}:${nextLocation.verse}")
-            navigateToLocation(nextLocation, newIndex)
-        } else {
-            Timber.d("No more chapters/books to navigate to")
-        }
-    }
-
-    fun goToPreviousTargetVerse() {
-        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        Timber.d("goToPreviousTargetVerse called")
-        if (!hasPreviousTargetVerse()) {
-            Timber.d("No previous target verse available")
-            return
-        }
-        
-        // Find the previous location with a different book or chapter
-        val previousLocation = current.targetVerseLocations
-            .take(current.currentTargetIndex)
-            .lastOrNull { it.bookId != bookId || it.chapter != current.chapter }
-        
-        if (previousLocation != null) {
-            // Navigate to the previous chapter/book
-            val newIndex = current.targetVerseLocations.indexOf(previousLocation)
-            Timber.d("Navigating to previous chapter/book: index=$newIndex, location=${previousLocation.bookName} ${previousLocation.chapter}:${previousLocation.verse}")
-            navigateToLocation(previousLocation, newIndex)
-        } else {
-            Timber.d("No more chapters/books to navigate to")
-        }
-    }
-
-    fun setTargetVerses(verses: List<Verse>) {
-        val current = _uiState.value as? BibleReaderUiState.Loaded
-        if (current == null) {
-            Timber.d("setTargetVerses: UI state not Loaded, storing pending verses (${verses.size})")
-            pendingTargetVerses = verses
-            return
-        }
-        
-        Timber.d("setTargetVerses called with ${verses.size} verses")
-        Timber.d("Verses: ${verses.map { "${it.bookName} ${it.chapter}:${it.verseNumber}" }}")
-        Timber.d("Current bookId: $bookId, current chapter: ${current.chapter}")
-        
-        val targetLocations = verses.map { 
-            TargetVerseLocation(it.bookId, it.bookName, it.chapter, it.verseNumber) 
-        }
-        
-        // Group verses by chapter AND book
-        val versesByBookAndChapter = verses.groupBy { "${it.bookId}_${it.chapter}" }
-        
-        // Set target verses for current chapter (only if same book)
-        val currentKey = "${bookId}_${current.chapter}"
-        val currentChapterVerses = versesByBookAndChapter[currentKey]?.map { it.verseNumber }?.toSet() ?: emptySet()
-        
-        Timber.d("Current chapter verses: $currentChapterVerses")
-        
-        // Check if verses form a continuous range in current chapter
-        val targetRange = if (currentChapterVerses.size > 1) {
-            val sortedVerses = currentChapterVerses.sorted()
-            val first = sortedVerses.first()
-            val last = sortedVerses.last()
-            val expectedRange = (first..last).toSet()
-            if (expectedRange == currentChapterVerses) first to last else null
-        } else null
-        
-        Timber.d("Target range: $targetRange")
-        Timber.d("Target locations count: ${targetLocations.size}")
-        
-        _uiState.value = current.copy(
-            targetVerses = currentChapterVerses,
-            targetVerseRange = targetRange,
-            targetVerseLocations = targetLocations,
-            currentTargetIndex = 0,
+        val verses = (reference.toVerseStart..reference.toVerseEnd.coerceAtLeast(reference.toVerseStart)).toList()
+        val segment = ScriptureTargetSegment(
+            bookId = reference.toBookId,
+            bookName = reference.toBookName,
+            chapter = reference.toChapter,
+            verses = verses,
         )
+        val cleaned = current.copy(selectedVerse = null)
+        _uiState.value = cleaned
+        applySegment(cleaned, listOf(segment), 0)
     }
-
-    fun clearTargetVerses() {
-        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        _uiState.value = current.copy(
-            targetVerses = emptySet(),
-            targetVerseRange = null,
-            targetVerseLocations = emptyList(),
-            currentTargetIndex = 0,
-        )
-    }
-
-    private fun navigateToLocation(location: TargetVerseLocation, newIndex: Int = 0) {
-        val current = _uiState.value as? BibleReaderUiState.Loaded ?: return
-        
-        Timber.d("navigateToLocation called: bookId=${location.bookId}, chapter=${location.chapter}, verse=${location.verse}, newIndex=$newIndex")
-        Timber.d("Current bookId: $bookId, current chapter: ${current.chapter}")
-        
-        // Check if we need to switch books
-        if (location.bookId != bookId) {
-            Timber.d("Book switch needed: from $bookId to ${location.bookId}")
-            Timber.d("onBookSwitchNeeded callback is ${if (onBookSwitchNeeded != null) "set" else "NULL"}")
-            onBookSwitchNeeded?.invoke(location.bookId, location.chapter, location.verse)
-            return
-        }
-        
-        // Same book, navigate to chapter
-        if (location.chapter != current.chapter) {
-            Timber.d("Chapter navigation needed: from ${current.chapter} to ${location.chapter}")
-            navigateToChapter(location.chapter)
-        }
-        
-        // Update target verses for new chapter
-        val versesInChapter = current.targetVerseLocations.filter { 
-            it.chapter == location.chapter && it.bookId == bookId 
-        }
-        Timber.d("Verses in target chapter: ${versesInChapter.size}")
-        if (versesInChapter.isNotEmpty()) {
-            val verseNumbers = versesInChapter.map { it.verse }.toSet()
-            
-            // Check if verses form a continuous range
-            val targetRange = if (verseNumbers.size > 1) {
-                val sortedVerses = verseNumbers.sorted()
-                val first = sortedVerses.first()
-                val last = sortedVerses.last()
-                val expectedRange = (first..last).toSet()
-                if (expectedRange == verseNumbers) first to last else null
-            } else null
-            
-            Timber.d("Updated target verses: $verseNumbers, range: $targetRange")
-            
-            _uiState.value = current.copy(
-                targetVerses = verseNumbers,
-                targetVerseRange = targetRange,
-                currentTargetIndex = newIndex,
-            )
-        }
-    }
-
-    fun setBookSwitchCallback(callback: (Int, Int, Int) -> Unit) {
-        onBookSwitchNeeded = callback
-    }
-
-    private fun parseInReaderShorthand(query: String, currentChapter: Int): InReaderNav? {
-        val s = query.trim()
-
-        if (s.matches(Regex("\\d+"))) {
-            val verse = s.toIntOrNull() ?: return null
-            return InReaderNav(currentChapter, verse)
-        }
-
-        val m = Regex("""^(\d+)\s*[:\s.]\s*(\d+)$""").matchEntire(s) ?: return null
-        val ch = m.groupValues[1].toIntOrNull() ?: return null
-        val v = m.groupValues[2].toIntOrNull()
-        return InReaderNav(ch, v)
-    }
-
-    private data class InReaderNav(val chapter: Int, val verse: Int?)
 }

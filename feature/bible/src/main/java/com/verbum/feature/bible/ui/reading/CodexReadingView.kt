@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +75,10 @@ fun CodexReadingView(
     theme: ReadingTheme,
     onVerseClick: (Verse) -> Unit,
     onChapterChange: (Int) -> Unit,
+    targetVerses: Set<Int> = emptySet(),
+    targetChapter: Int? = null,
+    focusedTargetVerse: Int? = null,
+    scrollTriggerCounter: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     // Internal page: 0 = title page, 1..totalChapters = content
@@ -402,6 +408,9 @@ fun CodexReadingView(
                             bookName = bookName,
                             theme = theme,
                             onVerseClick = onVerseClick,
+                            targetVerses = if (targetChapter == displayPage) targetVerses else emptySet(),
+                            focusedTargetVerse = if (targetChapter == displayPage) focusedTargetVerse else null,
+                            scrollTriggerCounter = scrollTriggerCounter,
                         )
                     }
                 }
@@ -544,12 +553,26 @@ private fun ChapterPage(
     bookName: String,
     theme: ReadingTheme,
     onVerseClick: (Verse) -> Unit,
+    targetVerses: Set<Int> = emptySet(),
+    focusedTargetVerse: Int? = null,
+    scrollTriggerCounter: Int = 0,
 ) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(scrollTriggerCounter, chapter, focusedTargetVerse, verses.size) {
+        val target = focusedTargetVerse ?: targetVerses.minOrNull() ?: return@LaunchedEffect
+        val idx = verses.indexOfFirst { it.verseNumber == target }
+        if (idx >= 0) {
+            listState.animateScrollToItem(idx + 2) // offset for running_header + chapter_header
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Top decoration
         theme.PageDecoration()
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(
                 start = theme.horizontalPadding + if (theme.showBookBinding) 12.dp else 0.dp,
                 end = theme.horizontalPadding,
@@ -611,6 +634,7 @@ private fun ChapterPage(
                     theme = theme,
                     isFirstVerse = verse.verseNumber == 1 && theme.showDropCap,
                     onClick = { onVerseClick(verse) },
+                    targetVerses = targetVerses,
                 )
             }
 

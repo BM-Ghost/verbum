@@ -1,36 +1,10 @@
 package com.verbum.feature.calendar.domain.model
 
 import com.verbum.core.common.model.LiturgicalSeason
-import java.time.LocalDate
 
-data class LiturgicalDay(
-    val date: LocalDate,
-    val season: LiturgicalSeason,
-    val celebration: String,
-    val rank: CelebrationRank,
-    val liturgicalColor: LiturgicalColor,
-    val saintOfDay: String? = null,
-    val optionalMemorials: List<String> = emptyList(),
-)
-
-enum class CelebrationRank {
-    SOLEMNITY,
-    FEAST,
-    MEMORIAL,
-    OPTIONAL_MEMORIAL,
-    WEEKDAY,
-    SUNDAY,
-}
-
-enum class LiturgicalColor(val displayName: String) {
-    GREEN("Green"),
-    VIOLET("Violet"),
-    WHITE("White"),
-    RED("Red"),
-    ROSE("Rose"),
-    BLACK("Black"),
-    GOLD("Gold"),
-}
+typealias LiturgicalDay = com.verbum.core.common.model.LiturgicalDayInfo
+typealias CelebrationRank = com.verbum.core.common.model.CelebrationRank
+typealias LiturgicalColor = com.verbum.core.common.model.LiturgicalColor
 
 data class LiturgicalWeek(
     val weekNumber: Int,

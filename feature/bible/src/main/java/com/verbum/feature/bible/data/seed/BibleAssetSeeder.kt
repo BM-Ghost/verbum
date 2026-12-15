@@ -10,14 +10,20 @@ import com.verbum.core.database.entity.BibleBookEntity
 import com.verbum.core.database.entity.BibleVerseEntity
 import com.verbum.core.database.entity.BibleCrossReferenceEntity
 import com.verbum.core.network.api.ScrollmapperApi
+import com.verbum.core.network.sync.ConditionalFetchOutcome
+import com.verbum.core.network.sync.ConditionalHTTPFetcher
+import com.verbum.core.network.sync.ContentHash
+import com.verbum.core.network.sync.SyncMetadataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import timber.log.Timber
 
 @Singleton
@@ -27,15 +33,72 @@ class BibleAssetSeeder @Inject constructor(
     private val diagnosticsTracker: BibleDiagnosticsTracker,
     private val bootstrapPreferences: BootstrapPreferences,
     private val scrollmapperApi: ScrollmapperApi,
+    private val metadataStore: SyncMetadataStore,
     @Dispatcher(VerbumDispatcher.IO) private val ioDispatcher: CoroutineDispatcher,
 ) {
 
     private val seedMutex = Mutex()
+    @Volatile
+    private var hasVerifiedSeedInProcess = false
+
+    private val syncClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
 
     suspend fun refreshDrcFromOnline(): Result<Int> = withContext(ioDispatcher) {
         seedMutex.withLock {
             runCatching {
-                val csv = scrollmapperApi.downloadDrc().use { it.string() }
+                val metaKey = ONLINE_DRC_META_KEY
+                val existingMeta = metadataStore.metadata(metaKey)
+                val outcome = ConditionalHTTPFetcher.fetch(
+                    url = ONLINE_DRC_URL,
+                    accept = "text/csv, text/plain",
+                    existingMetadata = existingMeta,
+                    client = syncClient,
+                )
+
+                val csvBytes: ByteArray
+                val newSha: String
+                val etag: String?
+                val lastModified: String?
+
+                when (outcome) {
+                    is ConditionalFetchOutcome.NotModified -> {
+                        metadataStore.recordCheckedUnchanged(metaKey, outcome.etag, outcome.lastModified)
+                        return@runCatching 0
+                    }
+                    is ConditionalFetchOutcome.Updated -> {
+                        csvBytes = outcome.bytes
+                        newSha = outcome.sha256
+                        etag = outcome.etag
+                        lastModified = outcome.lastModified
+                    }
+                    is ConditionalFetchOutcome.Unavailable -> {
+                        // Fall back to Retrofit client only if no prior metadata exists, otherwise fail cleanly offline
+                        if (existingMeta != null) {
+                            throw IllegalStateException("Online DRC refresh unavailable offline (HTTP ${outcome.statusCode})")
+                        }
+                        val fallbackBytes = scrollmapperApi.downloadDrc().use { it.bytes() }
+                        csvBytes = fallbackBytes
+                        newSha = ContentHash.sha256Hex(fallbackBytes)
+                        etag = null
+                        lastModified = null
+                    }
+                }
+
+                // Compare against bundled DRC.csv SHA-256 so we never overwrite identical bundled verses
+                val bundledSha = runCatching {
+                    context.assets.open(DRC_ASSET_PATH).use { ContentHash.sha256Hex(it.readBytes()) }
+                }.getOrNull()
+                if (bundledSha != null && bundledSha == newSha && bibleDao.countVerses(ENGLISH_LANGUAGE_CODE) >= MIN_REQUIRED_VERSE_COUNT) {
+                    metadataStore.recordUpdated(metaKey, sha256 = newSha, etag = etag, lastModified = lastModified)
+                    return@runCatching 0
+                }
+
+                val csv = csvBytes.toString(Charsets.UTF_8)
                 val books = loadBookMetadata()
                 val bookIdBySourceName = SOURCE_BOOK_TO_ABBREVIATION.mapValues { (_, abbreviation) ->
                     books.first { it.abbreviation == abbreviation }.id
@@ -60,16 +123,41 @@ class BibleAssetSeeder @Inject constructor(
                 bibleDao.updateBooks(updatedBooks)
                 bootstrapPreferences.setBibleAssetVersion(CURRENT_BIBLE_ASSET_VERSION)
                 bootstrapPreferences.markBiblePreloaded()
+                metadataStore.recordUpdated(metaKey, sha256 = newSha, etag = etag, lastModified = lastModified)
                 verses.size
             }
         }
     }
 
     suspend fun ensureSeeded() = withContext(ioDispatcher) {
+        if (hasVerifiedSeedInProcess) return@withContext
         seedMutex.withLock {
+            if (hasVerifiedSeedInProcess) return@withLock
             diagnosticsTracker.markSeedingStarted()
             try {
                 val books = loadBookMetadata()
+                val assetVersion = bootstrapPreferences.getBibleAssetVersion()
+
+                // Fast path: already seeded with current asset version -> ZERO DB writes!
+                if (assetVersion == CURRENT_BIBLE_ASSET_VERSION) {
+                    val bookCount = bibleDao.countBooks()
+                    val englishVerseCount = bibleDao.countVerses(ENGLISH_LANGUAGE_CODE)
+                    val crossRefCount = bibleDao.countCrossReferences()
+                    if (bookCount == books.size && englishVerseCount >= MIN_REQUIRED_VERSE_COUNT && crossRefCount > 0) {
+                        Timber.i("Bible already seeded (books=%d, verses=%d, xrefs=%d); skipping writes", bookCount, englishVerseCount, crossRefCount)
+                        val availableLanguages = bibleDao.getAvailableVerseLanguages()
+                        initializePreferredLanguage(availableLanguages)
+                        val updatedBooks = books.map { meta ->
+                            meta.toEntity(bibleDao.getChapterCount(meta.id, ENGLISH_LANGUAGE_CODE) ?: 1)
+                        }
+                        diagnosticsTracker.markSeedingSucceeded(
+                            buildDiagnosticsSnapshot(books, availableLanguages, updatedBooks)
+                        )
+                        hasVerifiedSeedInProcess = true
+                        return@withLock
+                    }
+                }
+
                 val canonicalBookIds = books.map { it.id }
 
                 bibleDao.deleteVersesForUnknownBooks(canonicalBookIds)
@@ -81,7 +169,6 @@ class BibleAssetSeeder @Inject constructor(
                     bibleDao.updateBooks(books.map { it.toEntity(totalChapters = 0) })
                 }
 
-                val assetVersion = bootstrapPreferences.getBibleAssetVersion()
                 if (assetVersion != CURRENT_BIBLE_ASSET_VERSION) {
                     bibleDao.deleteVersesByLanguage(ENGLISH_LANGUAGE_CODE)
                     bibleDao.deleteVersesByLanguage(LATIN_LANGUAGE_CODE)
@@ -140,6 +227,7 @@ class BibleAssetSeeder @Inject constructor(
                         updatedBooks = updatedBooks,
                     )
                     diagnosticsTracker.markSeedingSucceeded(snapshot)
+                    hasVerifiedSeedInProcess = true
                 } catch (metadataError: Throwable) {
                     Timber.e(metadataError, "Bible metadata update failed, but verses are seeded")
                     // Still mark as succeeded since verses are the critical part
@@ -681,6 +769,8 @@ class BibleAssetSeeder @Inject constructor(
         const val LARGE_INSERT_BATCH_SIZE = 5000  // Faster batch insertion to avoid Job cancellation
         const val MIN_REQUIRED_VERSE_COUNT = 30000
         const val CURRENT_BIBLE_ASSET_VERSION = 2025
+        const val ONLINE_DRC_META_KEY = "bible_drc_online_csv"
+        const val ONLINE_DRC_URL = "https://raw.githubusercontent.com/scrollmapper/bible_databases/2025/formats/csv/DRC.csv"
         const val DRC_ASSET_PATH = "bible/source/scrollmapper/DRC.csv"
         const val CROSS_REFERENCE_ASSET_PATH = "bible/source/scrollmapper/cross_references.txt"
         const val OLD_TESTAMENT_BOOK_COUNT = 46
